@@ -96,10 +96,13 @@ jobs:
           Copy-Item RawnaqBridge-translate.bat dist\ -Force
           Set-Location dist
           Remove-Item openrouter-key.txt -ErrorAction SilentlyContinue
-          cmd /c "echo. | RawnaqBridge-translate.bat" | Out-Null
-          if (!(Test-Path openrouter-key.txt)) { throw 'launcher did not create openrouter-key.txt' }
-          Write-Host "LAUNCHER: created openrouter-key.txt when missing"
+          $first = Start-Process -FilePath cmd -ArgumentList '/c','RawnaqBridge-translate.bat' -PassThru -RedirectStandardInput nul -RedirectStandardOutput out1.txt -RedirectStandardError err1.txt
+          for ($i = 0; $i -lt 18; $i++) { Start-Sleep -Seconds 5; if (Test-Path openrouter-key.txt) { break } }
           Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          Stop-Process -Id $first.Id -Force -ErrorAction SilentlyContinue
+          Get-Process RawnaqBridge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          if (!(Test-Path openrouter-key.txt)) { Get-Content out1.txt -ErrorAction SilentlyContinue; throw 'launcher did not create openrouter-key.txt' }
+          Write-Host "LAUNCHER: created openrouter-key.txt when missing"
           Set-Content -Path openrouter-key.txt -Value 'sk-or-v1-dummykey' -Encoding ascii
           $p = Start-Process -FilePath cmd -ArgumentList '/c','RawnaqBridge-translate.bat' -PassThru -RedirectStandardOutput out2.txt -RedirectStandardError err2.txt
           $up = $false
