@@ -22,6 +22,28 @@ jobs:
         shell: cmd
         run: |
           pyinstaller --noconfirm --onefile --console --name RawnaqBridge --collect-all faster_whisper --collect-all ctranslate2 --collect-all tokenizers --collect-all onnxruntime --collect-all av --collect-all huggingface_hub --exclude-module torch --exclude-module tensorflow --exclude-module matplotlib --exclude-module tkinter rawnaq_bridge_win.py
+      - name: Smoke test on Windows
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath dist\RawnaqBridge.exe -ArgumentList '--stub','--port','8099','--key','testkey123' -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+          Start-Sleep -Seconds 25
+          try {
+            $h = @{Authorization='Bearer testkey123'}
+            $r = Invoke-WebRequest -Uri http://127.0.0.1:8099/v1/models -Headers $h -UseBasicParsing -TimeoutSec 15
+            Write-Host "MODELS:" $r.Content
+            if ($r.Content -notmatch 'rawnaq-whisper') { throw 'unexpected /v1/models body' }
+            $body = '{"model":"x","messages":[{"role":"user","content":[{"type":"input_audio","input_audio":{"data":"AAAA","format":"wav"}}]}]}'
+            $c = Invoke-WebRequest -Uri http://127.0.0.1:8099/v1/chat/completions -Method POST -Headers $h -ContentType 'application/json' -Body $body -UseBasicParsing -TimeoutSec 30
+            Write-Host "CHAT:" $c.Content
+            if ($c.Content -notmatch 'stub transcript') { throw 'unexpected chat body' }
+            Write-Host "SMOKE PASS"
+          } finally {
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            Write-Host "--- exe stdout ---"
+            Get-Content out.txt
+            Write-Host "--- exe stderr ---"
+            Get-Content err.txt
+          }
       - name: Show size
         shell: cmd
         run: dir dist
