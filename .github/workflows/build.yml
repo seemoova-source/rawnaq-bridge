@@ -44,6 +44,81 @@ jobs:
             Write-Host "--- exe stderr ---"
             Get-Content err.txt
           }
+      - name: Upstream path test
+        shell: pwsh
+        run: |
+          @'
+          import json, http.server
+          class H(http.server.BaseHTTPRequestHandler):
+              def do_POST(self):
+                  n = int(self.headers.get('Content-Length') or 0)
+                  self.rfile.read(n)
+                  body = json.dumps({"choices":[{"message":{"role":"assistant","content":"MOCK-ANSWER"}}]}).encode()
+                  self.send_response(200)
+                  self.send_header('Content-Type','application/json')
+                  self.send_header('Content-Length',str(len(body)))
+                  self.end_headers()
+                  self.wfile.write(body)
+              def log_message(self, *a): pass
+          http.server.HTTPServer(('127.0.0.1',8300), H).serve_forever()
+          '@ | Set-Content -Encoding ascii mock.py
+          $m = Start-Process python -ArgumentList 'mock.py' -PassThru
+          Start-Sleep -Seconds 3
+          $b = Start-Process -FilePath dist\RawnaqBridge.exe -ArgumentList '--stub','--port','8099','--key','testkey123','--upstream','http://127.0.0.1:8300/v1','--upstream-model','mock','--upstream-key','sk-test' -PassThru -RedirectStandardOutput b.txt -RedirectStandardError be.txt
+          Start-Sleep -Seconds 25
+          try {
+            $h = @{Authorization='Bearer testkey123'}
+            $body = '{"model":"m","messages":[{"role":"user","content":"Translate to Arabic: hello"}]}'
+            $c = Invoke-WebRequest -Uri http://127.0.0.1:8099/v1/chat/completions -Method POST -Headers $h -ContentType 'application/json' -Body $body -UseBasicParsing -TimeoutSec 30
+            Write-Host "TEXT:" $c.Content
+            if ($c.Content -notmatch 'MOCK-ANSWER') { throw 'upstream text path failed' }
+            $audio = '{"model":"m","messages":[{"role":"user","content":[{"type":"input_audio","input_audio":{"data":"AAAA","format":"wav"}}]}]}'
+            $a = Invoke-WebRequest -Uri http://127.0.0.1:8099/v1/chat/completions -Method POST -Headers $h -ContentType 'application/json' -Body $audio -UseBasicParsing -TimeoutSec 30
+            Write-Host "AUDIO:" $a.Content
+            if ($a.Content -notmatch 'MOCK-ANSWER') { throw 'upstream audio path failed' }
+            Write-Host "UPSTREAM PASS"
+          } finally {
+            Stop-Process -Id $b.Id -Force -ErrorAction SilentlyContinue
+            Stop-Process -Id $m.Id -Force -ErrorAction SilentlyContinue
+            Get-Content be.txt
+          }
+      - name: Launcher test
+        shell: pwsh
+        run: |
+          Copy-Item RawnaqBridge-translate.bat dist\ -Force
+          Set-Location dist
+          Remove-Item openrouter-key.txt -ErrorAction SilentlyContinue
+          cmd /c "echo. | RawnaqBridge-translate.bat" | Out-Null
+          if (!(Test-Path openrouter-key.txt)) { throw 'launcher did not create openrouter-key.txt' }
+          Write-Host "LAUNCHER: created openrouter-key.txt when missing"
+          Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          Set-Content -Path openrouter-key.txt -Value 'sk-or-v1-dummykey' -Encoding ascii
+          $p = Start-Process -FilePath cmd -ArgumentList '/c','RawnaqBridge-translate.bat' -PassThru -RedirectStandardOutput out2.txt -RedirectStandardError err2.txt
+          $up = $false
+          for ($i = 0; $i -lt 60; $i++) {
+            Start-Sleep -Seconds 10
+            try { $k0 = (Get-Content key.txt -Raw -ErrorAction Stop).Trim(); $probe = Invoke-WebRequest -Uri http://127.0.0.1:8080/v1/models -Headers @{Authorization="Bearer $k0"} -UseBasicParsing -TimeoutSec 5; $up = $true; break } catch { }
+            if ($i % 6 -eq 5) { Write-Host "waiting for the bridge + first-run model download... $($i*10)s"; Get-Content out2.txt -Tail 3 -ErrorAction SilentlyContinue }
+          }
+          if (!$up) { Get-Content out2.txt; Get-Content err2.txt; throw 'launcher: bridge never came up' }
+          try {
+            $key = (Get-Content key.txt -Raw).Trim()
+            Write-Host "LAUNCHER: bridge key present: $($key.Length -gt 0)"
+            $r = Invoke-WebRequest -Uri http://127.0.0.1:8080/v1/models -Headers @{Authorization="Bearer $key"} -UseBasicParsing -TimeoutSec 15
+            Write-Host "LAUNCHER MODELS:" $r.Content
+            if ($r.Content -notmatch 'rawnaq-whisper') { throw 'launcher: unexpected /v1/models body' }
+            $bad = 0
+            try { Invoke-WebRequest -Uri http://127.0.0.1:8080/v1/models -Headers @{Authorization='Bearer wrong'} -UseBasicParsing -TimeoutSec 10 | Out-Null } catch { $bad = 1 }
+            if ($bad -ne 1) { throw 'launcher: wrong key was accepted' }
+            Write-Host "LAUNCHER PASS"
+          } finally {
+            Get-Process RawnaqBridge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            Get-Content out2.txt
+          }
+          $txt = Get-Content out2.txt -Raw
+          if ($txt -match 'sk-or-v1-dummykey') { throw 'launcher echoed the OpenRouter key' }
+          Write-Host "LAUNCHER: key never printed"
       - name: Show size
         shell: cmd
         run: dir dist
@@ -52,5 +127,7 @@ jobs:
         with:
           tag_name: bridge-v1
           name: Rawnaq Bridge (Windows exe)
-          body: "Self-contained Windows bridge. No Python needed. First run downloads the speech model."
-          files: dist/RawnaqBridge.exe
+          body: "Self-contained Windows bridge. No Python needed. First run downloads the speech model. RawnaqBridge-translate.bat adds translation through OpenRouter."
+          files: |
+            dist/RawnaqBridge.exe
+            dist/RawnaqBridge-translate.bat
