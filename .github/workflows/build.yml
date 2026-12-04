@@ -96,7 +96,8 @@ jobs:
           Copy-Item RawnaqBridge-translate.bat dist\ -Force
           Set-Location dist
           Remove-Item openrouter-key.txt -ErrorAction SilentlyContinue
-          $first = Start-Process -FilePath cmd -ArgumentList '/c','RawnaqBridge-translate.bat' -PassThru -RedirectStandardInput nul -RedirectStandardOutput out1.txt -RedirectStandardError err1.txt
+          New-Item -ItemType File -Name empty.txt -Force | Out-Null
+          $first = Start-Process -FilePath cmd -ArgumentList '/c','RawnaqBridge-translate.bat' -PassThru -RedirectStandardInput empty.txt -RedirectStandardOutput out1.txt -RedirectStandardError err1.txt
           for ($i = 0; $i -lt 18; $i++) { Start-Sleep -Seconds 5; if (Test-Path openrouter-key.txt) { break } }
           Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
           Stop-Process -Id $first.Id -Force -ErrorAction SilentlyContinue
