@@ -26,6 +26,8 @@ import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+BRIDGE_VERSION = "2"        # bump with every published exe; shown in the console banner
+
 TRANSCRIBER = None          # set by load_transcriber()
 MODEL_NAME = "rawnaq-whisper"
 UPSTREAM = None             # e.g. http://127.0.0.1:11434/v1
@@ -110,7 +112,7 @@ def call_upstream(messages: list, stream: bool):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "RawnaqBridge/1.0"
+    server_version = "RawnaqBridge/" + BRIDGE_VERSION
 
     def log_message(self, fmt, *args):  # keep the console readable
         sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
@@ -159,7 +161,14 @@ class Handler(BaseHTTPRequestHandler):
             for part in parts:
                 path_ = decode_audio(part)
                 temp_paths.append(path_)
-                texts.append(TRANSCRIBER(path_))
+                try:
+                    texts.append(TRANSCRIBER(path_))
+                except Exception as exc:  # noqa: BLE001
+                    # keep the traceback in the console, but tell the app what happened
+                    print("transcribe failed: %r" % (exc,), file=sys.stderr, flush=True)
+                    return self._json(500, {"error": {
+                        "message": "speech recognition failed: %s" % exc,
+                        "type": "transcription_error"}})
         finally:
             for p in temp_paths:
                 try:
@@ -278,7 +287,7 @@ def main():
     key = args.key or ensure_key(key_path)
 
     print("============================================")
-    print("  Rawnaq Bridge")
+    print("  Rawnaq Bridge v%s" % BRIDGE_VERSION)
     print("============================================")
     print()
     print("Key file: %s" % key_path)

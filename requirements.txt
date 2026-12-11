@@ -1,1 +1,9 @@
 faster-whisper==1.2.1
+
+# av 19.0.0 removed the metadata_encoding/metadata_errors arguments to av.open(),
+# but faster-whisper 1.2.1 still passes metadata_errors="ignore" when it decodes
+# audio. With av 19 in the bundle every audio request dies with:
+#   TypeError: open() got an unexpected keyword argument 'metadata_errors'
+# (that is exactly what the bridge-v1 exe shipped). Keep av below 19 until
+# faster-whisper stops using the argument.
+av>=18.1.1,<19
