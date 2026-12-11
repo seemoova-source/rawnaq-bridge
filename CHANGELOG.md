@@ -21,3 +21,9 @@ that carried an `input_audio` part crashed inside `transcribe` with
 - A transcription failure now answers the app with a JSON 500 and a readable
   message instead of dropping the connection with a traceback.
 - Release tag `bridge-v2`; the release notes carry the exe's SHA256.
+
+### Housekeeping
+
+The old `RawnaqBridge.exe` at the repository root was the broken v1 build. It is
+gone: GitHub refuses files over 100 MB, and this build is ~100.6 MB, so the
+release asset is the only download location. Do not commit the exe again.
