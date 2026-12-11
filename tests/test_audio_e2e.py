@@ -24,6 +24,14 @@ KEY = "testkey123"
 KEYWORDS = ["اليوم", "خطة", "جديدة", "المكتوبة", "تحدث", "الخير", "جميعا"]
 LOG = "audio-e2e-bridge.log"
 
+# the transcript is Arabic: a Windows console defaults to a legacy code page and
+# printing it would raise UnicodeEncodeError before any assertion runs
+for stream in (sys.stdout, sys.stderr):
+    try:
+        stream.reconfigure(encoding="utf-8", errors="replace")
+    except AttributeError:
+        pass
+
 
 def norm(text):
     text = re.sub(r"[\u064B-\u0652\u0670\u0640]", "", text)
